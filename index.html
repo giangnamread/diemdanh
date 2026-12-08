@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Điểm Danh Trực Tuyến Khối 12 - QR Check-in</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Thư viện tạo mã QR (QRCode.js) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Thư viện quét mã QR (html5-qrcode) -->
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Tùy chỉnh thanh cuộn */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+        /* Hiệu ứng quét */
+        @keyframes scanLine {
+            0% { top: 0%; }
+            50% { top: 95%; }
+            100% { top: 0%; }
+        }
+        .scanner-laser {
+            position: absolute;
+            width: 100%;
+            height: 3px;
+            background: #ef4444;
+            box-shadow: 0 0 8px #ef4444;
+            animation: scanLine 2.5s infinite linear;
+        }
+        /* Ẩn các thành phần mặc định thừa của thư viện html5-qrcode */
+        #reader__dashboard_section_csr span, 
+        #reader__dashboard_section_swaplink {
+            display: none !important;
+        }
+        #reader video {
+            border-radius: 0.75rem;
+            object-fit: cover;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- Thanh điều hướng (Navbar) -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <!-- Logo & Tên ứng dụng -->
+                <div class="flex items-center gap-3">
+                    <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-md shadow-indigo-200">
+                        <i data-lucide="graduation-cap" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg sm:text-xl text-slate-900 leading-tight">HĐ Trải Nghiệm Khối 12</h1>
+                        <p class="text-xs text-slate-500 hidden sm:block">Điểm danh trực tuyến Hoạt động trải nghiệm, hướng nghiệp</p>
+                    </div>
+                </div>
+
+                <!-- Chuyển đổi chế độ (Tabs) -->
+                <nav class="flex space-x-1 sm:space-x-2 bg-slate-100 p-1 rounded-xl">
+                    <button onclick="switchTab('student')" id="tab-student" class="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium transition-all bg-white text-indigo-600 shadow-sm">
+                        <i data-lucide="user-check" class="w-4 h-4"></i>
+                        <span>Học Sinh Điểm Danh</span>
+                    </button>
+                    <button onclick="switchTab('teacher')" id="tab-teacher" class="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium transition-all text-slate-600 hover:text-slate-900">
+                        <i data-lucide="qr-code" class="w-4 h-4"></i>
+                        <span>Giáo Viên Tạo Mã</span>
+                    </button>
+                    <button onclick="switchTab('history')" id="tab-history" class="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium transition-all text-slate-600 hover:text-slate-900 relative">
+                        <i data-lucide="clipboard-list" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Sổ Điểm Danh</span>
+                        <span id="badge-count" class="bg-indigo-100 text-indigo-700 text-xs font-bold px-2 py-0.5 rounded-full">0</span>
+                    </button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <!-- Thanh trạng thái đồng bộ đám mây -->
+    <div class="bg-indigo-50/80 border-b border-indigo-100 px-4 py-1.5 text-xs text-indigo-800">
+        <div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-2">
+            <div class="flex items-center gap-2">
+                <span id="cloud-status-dot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                <span id="cloud-status-text" class="font-medium">Đang kết nối dữ liệu đám mây...</span>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="text-indigo-600 font-mono text-[11px]" id="cloud-user-info"></div>
+                <button id="btn-retry-cloud" onclick="retryCloudConnection()" class="hidden px-2.5 py-0.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md text-[11px] font-medium transition">
+                    Kết nối lại
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Nội dung chính -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        
+        <!-- Thông báo nổi (Toast Notification) -->
+        <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+        <!-- TAB 1: HỌC SINH KHỐI 12 ĐIỂM DANH TRỰC TUYẾN -->
+        <section id="view-student" class="space-y-6">
+            <!-- Banner thông tin buổi học hiện tại -->
+            <div class="bg-gradient-to-r from-indigo-600 to-teal-600 rounded-2xl p-5 sm:p-6 text-white shadow-md flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div>
+                    <div class="inline-flex items-center gap-1.5 bg-white/20 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-semibold mb-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span>Đang mở cổng điểm danh Hoạt động trải nghiệm</span>
+                    </div>
+                    <h2 id="active-session-title" class="text-xl sm:text-2xl font-bold">Chủ đề: Định hướng nghề nghiệp & Chọn trường Đại học</h2>
+                    <p id="active-session-meta" class="text-indigo-100 text-sm mt-1">Mã phiên: HDTN12-01 • Hạn chót đúng giờ: 23:59</p>
+                </div>
+                <div class="bg-white/10 backdrop-blur-sm border border-white/20 rounded-xl px-4 py-3 text-right shrink-0">
+                    <p class="text-xs text-indigo-100">Thời gian hệ thống</p>
+                    <p id="live-clock" class="text-lg font-mono font-bold">--:--:--</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <!-- Cột trái: Quét mã QR lớp học -->
+                <div class="lg:col-span-6 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-200">
+                    <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+                        <div>
+                            <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2">
+                                <i data-lucide="scan-line" class="w-5 h-5 text-indigo-600"></i>
+                                Bước 1: Quét Mã QR Buổi Học
+                            </h3>
+                            <p class="text-xs text-slate-500">Quét mã QR giáo viên chia sẻ trên màn hình trực tuyến</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="btn-start-scan" onclick="startScanner()" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-xl text-xs font-medium transition shadow-sm">
+                                <i data-lucide="camera" class="w-4 h-4"></i> Mở Camera
+                            </button>
+                            <button id="btn-stop-scan" onclick="stopScanner()" class="hidden flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 px-3.5 py-2 rounded-xl text-xs font-medium transition">
+                                <i data-lucide="square" class="w-4 h-4"></i> Tắt
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Khung Camera -->
+                    <div class="relative bg-slate-900 rounded-xl overflow-hidden aspect-video flex items-center justify-center border-2 border-slate-200">
+                        <div id="reader" class="w-full h-full"></div>
+                        <div id="camera-placeholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-400 p-6 text-center bg-slate-900/95">
+                            <div class="w-14 h-14 rounded-full bg-slate-800 flex items-center justify-center mb-3">
+                                <i data-lucide="qr-code" class="w-7 h-7 text-indigo-400"></i>
+                            </div>
+                            <p class="font-medium text-slate-200 text-sm">Quét mã QR từ màn hình giáo viên</p>
+                            <p class="text-xs text-slate-400 mt-1 max-w-xs">Học sinh học trên máy tính có thể tải ảnh chụp màn hình mã QR lên bên dưới nếu không dùng camera.</p>
+                        </div>
+                    </div>
+
+                    <!-- Tải ảnh mã QR & Tự động điền mã phiên hiện tại -->
+                    <div class="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                        <label class="cursor-pointer inline-flex items-center justify-center gap-2 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium transition">
+                            <i data-lucide="image" class="w-4 h-4"></i>
+                            <span>Tải ảnh chụp mã QR</span>
+                            <input type="file" id="qr-input-file" accept="image/*" class="hidden" onchange="scanFromFile(event)">
+                        </label>
+                        <button type="button" onclick="autoFillSessionCode()" class="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-medium transition">
+                            <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+                            <span>Dùng mã lớp hiện tại</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Cột phải: Form xác nhận thông tin học sinh khối 12 -->
+                <div class="lg:col-span-6 bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-200">
+                    <h3 class="text-lg font-bold text-slate-900 flex items-center gap-2 mb-1">
+                        <i data-lucide="file-check-2" class="w-5 h-5 text-emerald-600"></i>
+                        Bước 2: Xác Nhận Thông Tin Học Sinh
+                    </h3>
+                    <p class="text-xs text-slate-500 mb-5">Điền chính xác thông tin cá nhân để ghi nhận vào sổ điểm danh lớp</p>
+
+                    <form id="student-checkin-form" onsubmit="submitStudentCheckIn(event)" class="space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Mã Phiên Hoạt Động (Tự động điền khi quét QR) <span class="text-rose-500">*</span></label>
+                            <input type="text" id="stu-session-code" required placeholder="Quét QR hoặc nhập mã phiên (VD: HDTN12-01)" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 bg-slate-50 font-mono text-sm font-semibold text-indigo-700 focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none transition">
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Lớp Khối 12 <span class="text-rose-500">*</span></label>
+                                <select id="stu-class" required class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm bg-white">
+                                    <option value="">-- Chọn lớp --</option>
+                                    <option value="12A">Lớp 12A</option>
+                                    <option value="12B">Lớp 12B</option>
+                                    <option value="12E">Lớp 12E</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Tổ / Nhóm <span class="text-rose-500">*</span></label>
+                                <select id="stu-group" required class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm bg-white">
+                                    <option value="Tổ 1">Tổ 1</option>
+                                    <option value="Tổ 2">Tổ 2</option>
+                                    <option value="Tổ 3">Tổ 3</option>
+                                    <option value="Tổ 4">Tổ 4</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Mã Học Sinh <span class="text-rose-500">*</span></label>
+                                <input type="text" id="stu-id" required placeholder="VD: 120045" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Họ và Tên Học Sinh <span class="text-rose-500">*</span></label>
+                            <input type="text" id="stu-name" required placeholder="VD: Nguyễn Thị Minh Anh" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm">
+                        </div>
+
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">Vai trò / Ghi chú tham gia hoạt động</label>
+                            <input type="text" id="stu-note" placeholder="VD: Thành viên thảo luận / Thuyết trình nhóm / Vào muộn do mạng..." class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm">
+                        </div>
+
+                        <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 px-4 rounded-xl transition shadow-sm flex items-center justify-center gap-2 mt-2">
+                            <i data-lucide="check-circle" class="w-5 h-5"></i>
+                            <span>Xác Nhận Tham Gia Trải Nghiệm</span>
+                        </button>
+                    </form>
+
+                    <div id="last-scan-result" class="hidden mt-5 p-4 rounded-xl border"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: GIÁO VIÊN TẠO MÃ QR BUỔI HỌC -->
+        <section id="view-teacher" class="hidden max-w-4xl mx-auto">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="grid grid-cols-1 md:grid-cols-12">
+                    <div class="md:col-span-7 p-6 sm:p-8 border-b md:border-b-0 md:border-r border-slate-200">
+                        <h2 class="text-xl font-bold text-slate-900 mb-1">Tạo Mã QR Hoạt Động Trải Nghiệm</h2>
+                        <p class="text-sm text-slate-500 mb-6">Nhập tên chủ đề Hoạt động trải nghiệm, hướng nghiệp khối 12 để tạo mã QR chiếu lên lớp học trực tuyến.</p>
+
+                        <form id="session-form" onsubmit="createSessionQR(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-slate-700 mb-1">Tên Chủ Đề / Nội Dung Buổi Trải Nghiệm <span class="text-rose-500">*</span></label>
+                                <input type="text" id="sess-subject" required placeholder="Nhập tên chủ đề hoặc nội dung hoạt động trải nghiệm..." value="Định hướng nghề nghiệp & Chọn trường Đại học/Cao đẳng" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-indigo-500 outline-none transition text-sm">
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Mã Phiên Hoạt Động <span class="text-rose-500">*</span></label>
+                                    <input type="text" id="sess-code" required value="HDTN12-01" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 font-mono text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-slate-700 mb-1">Hạn Chót Đúng Giờ <span class="text-rose-500">*</span></label>
+                                    <input type="time" id="sess-deadline" required value="07:45" class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition">
+                                </div>
+                            </div>
+
+                            <div class="pt-2">
+                                <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-3 px-4 rounded-xl transition shadow-sm flex items-center justify-center gap-2">
+                                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                                    <span>Phát Hành Mã QR Hoạt Động</span>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Khu vực hiển thị mã QR trình chiếu -->
+                    <div class="md:col-span-5 p-6 sm:p-8 bg-slate-50 flex flex-col items-center justify-center text-center">
+                        <div class="bg-white p-6 rounded-2xl shadow-md border border-slate-200 w-full max-w-[270px] flex flex-col items-center">
+                            <span class="text-xs font-bold uppercase tracking-wider text-teal-700 bg-teal-50 px-3 py-1 rounded-full mb-3">HĐTN Khối 12</span>
+                            
+                            <div id="qrcode-display" class="p-3 bg-white border-2 border-slate-100 rounded-xl mb-3 flex items-center justify-center min-h-[170px] min-w-[170px]"></div>
+
+                            <h4 id="card-subject" class="font-bold text-slate-900 text-sm line-clamp-2">Định hướng nghề nghiệp & Chọn trường Đại học/Cao đẳng</h4>
+                            <p id="card-code" class="text-xs font-mono font-bold text-indigo-600 mt-1 bg-indigo-50 px-2.5 py-0.5 rounded">HDTN12-01</p>
+                            <p id="card-deadline" class="text-xs text-slate-500 mt-1.5">Hạn đúng giờ: 07:45</p>
+                        </div>
+
+                        <button id="btn-download-qr" onclick="downloadQR()" class="mt-5 inline-flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium rounded-xl transition">
+                            <i data-lucide="download" class="w-4 h-4"></i>
+                            <span>Tải Ảnh Mã QR Chiếu Lớp</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: SỔ ĐIỂM DANH KHỐI 12 -->
+        <section id="view-history" class="hidden space-y-6">
+            <!-- Thống kê nhanh -->
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5">
+                    <div class="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
+                        <i data-lucide="users" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-500">Tổng có mặt</p>
+                        <p id="stat-total" class="text-xl font-bold text-slate-900">0</p>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5">
+                    <div class="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
+                        <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-500">Đúng giờ</p>
+                        <p id="stat-ontime" class="text-xl font-bold text-emerald-600">0</p>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-3.5">
+                    <div class="p-3 bg-amber-50 text-amber-600 rounded-xl">
+                        <i data-lucide="clock" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <p class="text-xs text-slate-500">Đi muộn</p>
+                        <p id="stat-late" class="text-xl font-bold text-amber-600">0</p>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-center">
+                    <button onclick="exportCSV()" class="w-full h-full inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2.5 rounded-xl transition">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Xuất File Excel (CSV)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bảng dữ liệu -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-900">Danh Sách Học Sinh Khối 12 Đã Điểm Danh</h2>
+                        <p class="text-xs text-slate-500">Lọc theo lớp 12 hoặc tìm kiếm theo tên/mã học sinh</p>
+                    </div>
+                    
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="filter-class" onchange="renderTable()" class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                            <option value="ALL">Tất cả lớp 12</option>
+                            <option value="12A">Lớp 12A</option>
+                            <option value="12B">Lớp 12B</option>
+                            <option value="12E">Lớp 12E</option>
+                        </select>
+                        <div class="relative flex-grow sm:flex-grow-0">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                            <input type="text" id="search-input" onkeyup="renderTable()" placeholder="Tìm tên, mã HS..." class="w-full sm:w-48 pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none">
+                        </div>
+                        <button onclick="openClearModal()" class="px-3 py-2 text-sm text-rose-600 hover:bg-rose-50 rounded-xl font-medium transition flex items-center gap-1">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i> Xóa hết
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
+                                <th class="py-3.5 px-4 font-semibold">STT</th>
+                                <th class="py-3.5 px-4 font-semibold">Lớp / Tổ</th>
+                                <th class="py-3.5 px-4 font-semibold">Mã HS</th>
+                                <th class="py-3.5 px-4 font-semibold">Họ và Tên</th>
+                                <th class="py-3.5 px-4 font-semibold">Trạng Thái</th>
+                                <th class="py-3.5 px-4 font-semibold">Thời Gian</th>
+                                <th class="py-3.5 px-4 font-semibold">Vai Trò / Ghi Chú</th>
+                                <th class="py-3.5 px-4 font-semibold text-right">Xóa</th>
+                            </tr>
+                        </thead>
+                        <tbody id="attendance-table-body" class="divide-y divide-slate-100 text-sm">
+                            <!-- Dữ liệu render bằng JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Modal Xác Nhận Xóa -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100">
+            <div class="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mb-4">
+                <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900">Xác nhận xóa sổ điểm danh?</h3>
+            <p class="text-sm text-slate-500 mt-1">Toàn bộ dữ liệu điểm danh của học sinh khối 12 sẽ bị xóa vĩnh viễn.</p>
+            <div class="mt-6 flex justify-end gap-2">
+                <button onclick="closeClearModal()" class="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-xl transition">Hủy bỏ</button>
+                <button onclick="clearAllData()" class="px-4 py-2 text-sm font-medium bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition">Đồng ý xóa</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK & Logic Xử Lý Đám Mây -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        lucide.createIcons();
+
+        // Cấu hình Firebase từ môi trường
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'hdtn-k12-default';
+        
+        function getEnvFirebaseConfig() {
+            try {
+                if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                    return typeof __firebase_config === 'string' 
+                        ? JSON.parse(__firebase_config) 
+                        : __firebase_config;
+                }
+                if (typeof window !== 'undefined' && window.__firebase_config) {
+                    return typeof window.__firebase_config === 'string'
+                        ? JSON.parse(window.__firebase_config)
+                        : window.__firebase_config;
+                }
+            } catch (e) {
+                console.warn("Lỗi đọc cấu hình đám mây:", e);
+            }
+            return null;
+        }
+
+        let firebaseApp = null;
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let isCloudReady = false;
+        let unsubSession = null;
+        let unsubAttendance = null;
+
+        // Biến toàn cục
+        let html5QrcodeScanner = null;
+        let isScanning = false;
+        let attendanceList = [];
+        
+        // Cấu hình phiên học mặc định
+        let currentSession = {
+            subject: 'Định hướng nghề nghiệp & Chọn trường Đại học/Cao đẳng',
+            code: 'HDTN12-01',
+            deadline: '23:59'
+        };
+
+        window.retryCloudConnection = function() {
+            initCloudSync();
+        };
+
+        // Khởi tạo kết nối Firebase & Xác thực trước khi truy vấn
+        async function initCloudSync() {
+            const statusDot = document.getElementById('cloud-status-dot');
+            const statusText = document.getElementById('cloud-status-text');
+            const userInfo = document.getElementById('cloud-user-info');
+            const retryBtn = document.getElementById('btn-retry-cloud');
+
+            statusDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+            statusText.textContent = 'Đang kết nối dữ liệu đám mây...';
+            retryBtn.classList.add('hidden');
+
+            updateSessionUI();
+
+            const firebaseConfig = getEnvFirebaseConfig();
+
+            if (!firebaseConfig || !firebaseConfig.apiKey) {
+                statusDot.className = 'w-2 h-2 rounded-full bg-amber-500';
+                statusText.textContent = 'Chế độ cục bộ (Môi trường xem trước chưa cấp khóa máy chủ đám mây)';
+                userInfo.textContent = 'Dữ liệu lưu tạm trong phiên';
+                retryBtn.classList.remove('hidden');
+                return;
+            }
+
+            try {
+                if (!firebaseApp) {
+                    firebaseApp = initializeApp(firebaseConfig);
+                    auth = getAuth(firebaseApp);
+                    db = getFirestore(firebaseApp);
+                }
+
+                // Bắt buộc xác thực trước khi thao tác dữ liệu
+                const token = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+                if (token) {
+                    try {
+                        await signInWithCustomToken(auth, token);
+                    } catch (tokenErr) {
+                        console.warn("Token hết hạn, chuyển sang đăng nhập ẩn danh:", tokenErr);
+                        await signInAnonymously(auth);
+                    }
+                } else if (!auth.currentUser) {
+                    await signInAnonymously(auth);
+                }
+
+                const activeUser = auth.currentUser;
+                if (activeUser) {
+                    currentUser = activeUser;
+                    isCloudReady = true;
+                    statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                    statusText.textContent = 'Đã đồng bộ đám mây trực tuyến (Thời gian thực)';
+                    userInfo.textContent = `ID thiết bị: ${activeUser.uid}`;
+                    retryBtn.classList.add('hidden');
+                    setupRealtimeListeners();
+                } else {
+                    onAuthStateChanged(auth, (user) => {
+                        if (user) {
+                            currentUser = user;
+                            isCloudReady = true;
+                            statusDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                            statusText.textContent = 'Đã đồng bộ đám mây trực tuyến (Thời gian thực)';
+                            userInfo.textContent = `ID thiết bị: ${user.uid}`;
+                            retryBtn.classList.add('hidden');
+                            setupRealtimeListeners();
+                        }
+                    });
+                }
+            } catch (error) {
+                console.error("Lỗi khởi tạo đám mây:", error);
+                isCloudReady = false;
+                statusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                statusText.textContent = `Lỗi kết nối đám mây (${error.code || 'Mạng gián đoạn'})`;
+                userInfo.textContent = 'Đang chạy chế độ dự phòng';
+                retryBtn.classList.remove('hidden');
+            }
+        }
+
+        // Lắng nghe dữ liệu thời gian thực từ Firestore (Tuân thủ đúng đường dẫn public)
+        function setupRealtimeListeners() {
+            if (!db || !currentUser) return;
+
+            if (unsubSession) unsubSession();
+            if (unsubAttendance) unsubAttendance();
+
+            // 1. Lắng nghe cấu hình phiên học hiện tại của giáo viên
+            const sessionDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'hdtn_settings', 'active_session');
+            unsubSession = onSnapshot(sessionDocRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    currentSession = docSnap.data();
+                    updateSessionUI();
+                } else {
+                    setDoc(sessionDocRef, currentSession).catch(err => console.error(err));
+                    updateSessionUI();
+                }
+            }, (error) => {
+                console.error("Lỗi đồng bộ phiên học:", error);
+                document.getElementById('cloud-status-dot').className = 'w-2 h-2 rounded-full bg-rose-500';
+                document.getElementById('cloud-status-text').textContent = 'Mất kết nối đồng bộ phiên học';
+                document.getElementById('btn-retry-cloud').classList.remove('hidden');
+            });
+
+            // 2. Lắng nghe danh sách học sinh điểm danh theo thời gian thực
+            const attendanceColRef = collection(db, 'artifacts', appId, 'public', 'data', 'hdtn_attendance');
+            unsubAttendance = onSnapshot(attendanceColRef, (snapshot) => {
+                const records = [];
+                snapshot.forEach((docItem) => {
+                    records.push({ docId: docItem.id, ...docItem.data() });
+                });
+                records.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                attendanceList = records;
+                updateStatsAndBadge();
+                renderTable();
+            }, (error) => {
+                console.error("Lỗi đồng bộ sổ điểm danh:", error);
+            });
+        }
+
+        function updateSessionUI() {
+            document.getElementById('active-session-title').textContent = currentSession.subject;
+            document.getElementById('active-session-meta').textContent = `Mã phiên: ${currentSession.code} • Hạn chót đúng giờ: ${currentSession.deadline}`;
+            document.getElementById('sess-subject').value = currentSession.subject;
+            document.getElementById('sess-code').value = currentSession.code;
+            document.getElementById('sess-deadline').value = currentSession.deadline;
+            
+            document.getElementById('card-subject').textContent = currentSession.subject;
+            document.getElementById('card-code').textContent = currentSession.code;
+            document.getElementById('card-deadline').textContent = `Hạn đúng giờ: ${currentSession.deadline}`;
+            
+            generateQRCodeGraphic(currentSession.code);
+        }
+
+        // Đồng hồ thời gian thực
+        setInterval(() => {
+            const now = new Date();
+            const clockEl = document.getElementById('live-clock');
+            if (clockEl) clockEl.textContent = now.toLocaleTimeString('vi-VN');
+        }, 1000);
+
+        // Chuyển tab điều hướng
+        window.switchTab = function(tabName) {
+            const views = ['student', 'teacher', 'history'];
+            views.forEach(v => {
+                document.getElementById(`view-${v}`).classList.add('hidden');
+                const btn = document.getElementById(`tab-${v}`);
+                btn.classList.remove('bg-white', 'text-indigo-600', 'shadow-sm');
+                btn.classList.add('text-slate-600');
+            });
+
+            document.getElementById(`view-${tabName}`).classList.remove('hidden');
+            const activeBtn = document.getElementById(`tab-${tabName}`);
+            activeBtn.classList.add('bg-white', 'text-indigo-600', 'shadow-sm');
+            activeBtn.classList.remove('text-slate-600');
+
+            if (tabName !== 'student' && isScanning) {
+                stopScanner();
+            }
+            if (tabName === 'teacher') {
+                generateQRCodeGraphic(currentSession.code);
+            }
+        };
+
+        // Giáo viên phát hành mã QR lên đám mây
+        window.createSessionQR = async function(event) {
+            event.preventDefault();
+
+            const newSession = {
+                subject: document.getElementById('sess-subject').value.trim(),
+                code: document.getElementById('sess-code').value.trim().toUpperCase(),
+                deadline: document.getElementById('sess-deadline').value,
+                updatedAt: Date.now(),
+                updatedBy: currentUser ? currentUser.uid : 'local-teacher'
+            };
+
+            currentSession = newSession;
+            updateSessionUI();
+
+            if (!isCloudReady || !db || !currentUser) {
+                showToast('Đã tạo mã QR (Chế độ cục bộ)', `Mã phiên ${newSession.code} đã sẵn sàng trình chiếu.`, 'info');
+                return;
+            }
+
+            try {
+                const sessionDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'hdtn_settings', 'active_session');
+                await setDoc(sessionDocRef, newSession);
+                showToast('Đã phát hành lên đám mây!', `Mã phiên ${newSession.code} đã cập nhật cho toàn bộ học sinh khối 12.`, 'success');
+            } catch (error) {
+                console.error("Lỗi lưu phiên học:", error);
+                showToast('Lỗi đồng bộ đám mây', 'Mã QR đã tạo trên màn hình nhưng chưa đẩy được lên máy chủ.', 'warning');
+            }
+        };
+
+        function generateQRCodeGraphic(text) {
+            const qrContainer = document.getElementById('qrcode-display');
+            if (!qrContainer) return;
+            qrContainer.innerHTML = '';
+            new QRCode(qrContainer, {
+                text: text,
+                width: 160,
+                height: 160,
+                colorDark: "#0f172a",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.H
+            });
+        }
+
+        window.downloadQR = function() {
+            const img = document.querySelector('#qrcode-display img');
+            if (!img) return;
+            const link = document.createElement('a');
+            link.href = img.src;
+            link.download = `QR_HDTN12_${currentSession.code}.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        };
+
+        // Quét mã QR bằng Camera
+        window.startScanner = function() {
+            if (isScanning) return;
+            document.getElementById('camera-placeholder').classList.add('hidden');
+            document.getElementById('btn-start-scan').classList.add('hidden');
+            document.getElementById('btn-stop-scan').classList.remove('hidden');
+
+            html5QrcodeScanner = new Html5Qrcode("reader");
+            html5QrcodeScanner.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 220, height: 220 } },
+                (decodedText) => {
+                    document.getElementById('stu-session-code').value = decodedText.trim().toUpperCase();
+                    playBeep(true);
+                    showToast('Đã nhận diện mã QR!', `Mã phiên: ${decodedText}`, 'success');
+                    stopScanner();
+                },
+                () => {}
+            ).then(() => {
+                isScanning = true;
+            }).catch((err) => {
+                console.error(err);
+                showToast('Không mở được camera', 'Vui lòng cấp quyền camera hoặc dùng chức năng tải ảnh mã QR.', 'error');
+                stopScanner();
+            });
+        };
+
+        window.stopScanner = function() {
+            if (html5QrcodeScanner && isScanning) {
+                html5QrcodeScanner.stop().then(() => {
+                    html5QrcodeScanner.clear();
+                    isScanning = false;
+                }).catch(err => console.error(err));
+            }
+            document.getElementById('camera-placeholder').classList.remove('hidden');
+            document.getElementById('btn-start-scan').classList.remove('hidden');
+            document.getElementById('btn-stop-scan').classList.add('hidden');
+        };
+
+        window.scanFromFile = function(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const html5QrCode = new Html5Qrcode("reader");
+            html5QrCode.scanFile(file, true)
+                .then(decodedText => {
+                    document.getElementById('stu-session-code').value = decodedText.trim().toUpperCase();
+                    playBeep(true);
+                    showToast('Đọc ảnh QR thành công!', `Mã phiên: ${decodedText}`, 'success');
+                })
+                .catch(() => {
+                    playBeep(false);
+                    showToast('Không tìm thấy mã QR', 'Vui lòng chọn ảnh rõ nét hơn chứa mã QR của giáo viên.', 'error');
+                });
+            event.target.value = '';
+        };
+
+        window.autoFillSessionCode = function() {
+            document.getElementById('stu-session-code').value = currentSession.code;
+            showToast('Đã điền mã phiên', `Sử dụng mã lớp đang mở: ${currentSession.code}`, 'info');
+        };
+
+        // Kiểm tra đúng giờ hay đi muộn
+        function checkPunctuality(deadlineStr) {
+            if (!deadlineStr) return 'Đúng giờ';
+            const now = new Date();
+            const [hours, minutes] = deadlineStr.split(':').map(Number);
+            const deadlineDate = new Date();
+            deadlineDate.setHours(hours, minutes, 59, 999);
+            return now <= deadlineDate ? 'Đúng giờ' : 'Đi muộn';
+        }
+
+        // Gửi form điểm danh học sinh lên đám mây
+        window.submitStudentCheckIn = async function(event) {
+            event.preventDefault();
+
+            const sessionCode = document.getElementById('stu-session-code').value.trim().toUpperCase();
+            const stuClass = document.getElementById('stu-class').value;
+            const stuGroup = document.getElementById('stu-group').value;
+            const stuId = document.getElementById('stu-id').value.trim().toUpperCase();
+            const stuName = document.getElementById('stu-name').value.trim();
+            const stuNote = document.getElementById('stu-note').value.trim();
+
+            if (sessionCode !== currentSession.code) {
+                playBeep(false);
+                showToast('Sai mã phiên hoạt động', `Mã phiên hiện tại đang mở là ${currentSession.code}. Vui lòng kiểm tra lại!`, 'error');
+                return;
+            }
+
+            // Kiểm tra trùng lặp trong cùng phiên
+            const isDuplicate = attendanceList.some(item => item.id === stuId && item.sessionCode === sessionCode);
+            if (isDuplicate) {
+                playBeep(false);
+                showToast('Đã điểm danh rồi', `Học sinh ${stuName} (${stuId}) đã xác nhận tham gia buổi trải nghiệm này.`, 'warning');
+                return;
+            }
+
+            const now = new Date();
+            const status = checkPunctuality(currentSession.deadline);
+            const uniqueDocId = `${sessionCode}_${stuId}`;
+            
+            const record = {
+                uid: uniqueDocId,
+                docId: uniqueDocId,
+                timestamp: Date.now(),
+                sessionCode: sessionCode,
+                subject: currentSession.subject,
+                stuClass: stuClass,
+                stuGroup: stuGroup,
+                id: stuId,
+                name: stuName,
+                status: status,
+                note: stuNote || 'Tham gia đầy đủ',
+                time: now.toLocaleTimeString('vi-VN'),
+                date: now.toLocaleDateString('vi-VN'),
+                submittedBy: currentUser ? currentUser.uid : 'local-student'
+            };
+
+            try {
+                if (isCloudReady && db && currentUser) {
+                    const recordRef = doc(db, 'artifacts', appId, 'public', 'data', 'hdtn_attendance', uniqueDocId);
+                    await setDoc(recordRef, record);
+                } else {
+                    attendanceList.unshift(record);
+                    updateStatsAndBadge();
+                    renderTable();
+                }
+
+                playBeep(true);
+                showToast('Điểm danh thành công!', `Đã ghi nhận em ${stuName} - ${stuClass} (${stuGroup})`, 'success');
+
+                const resultBox = document.getElementById('last-scan-result');
+                resultBox.classList.remove('hidden');
+                resultBox.className = `mt-5 p-4 rounded-xl border ${status === 'Đúng giờ' ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`;
+                resultBox.innerHTML = `
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-bold uppercase ${status === 'Đúng giờ' ? 'text-emerald-700' : 'text-amber-700'}">✓ ${isCloudReady ? 'Đã đồng bộ trên hệ thống đám mây' : 'Đã lưu vào danh sách lớp'}</span>
+                        <span class="text-xs font-mono text-slate-500">${record.time}</span>
+                    </div>
+                    <p class="font-bold text-slate-900 text-sm">${record.name} - Lớp ${record.stuClass} (${record.stuGroup})</p>
+                    <p class="text-xs text-slate-600 mt-0.5">Trạng thái: <strong>${record.status}</strong> • ${record.subject}</p>
+                `;
+
+                document.getElementById('stu-id').value = '';
+                document.getElementById('stu-name').value = '';
+                document.getElementById('stu-note').value = '';
+            } catch (error) {
+                console.error("Lỗi lưu điểm danh:", error);
+                playBeep(false);
+                showToast('Lỗi lưu dữ liệu', 'Không thể gửi điểm danh lên đám mây. Vui lòng thử lại.', 'error');
+            }
+        };
+
+        function updateStatsAndBadge() {
+            const total = attendanceList.length;
+            const ontime = attendanceList.filter(i => i.status === 'Đúng giờ').length;
+            const late = attendanceList.filter(i => i.status === 'Đi muộn').length;
+
+            document.getElementById('badge-count').textContent = total;
+            document.getElementById('stat-total').textContent = total;
+            document.getElementById('stat-ontime').textContent = ontime;
+            document.getElementById('stat-late').textContent = late;
+        }
+
+        window.renderTable = function() {
+            const tbody = document.getElementById('attendance-table-body');
+            const filterClass = document.getElementById('filter-class').value;
+            const searchTerm = document.getElementById('search-input').value.toLowerCase();
+
+            const filtered = attendanceList.filter(item => {
+                const matchClass = filterClass === 'ALL' || item.stuClass === filterClass;
+                const matchSearch = item.name.toLowerCase().includes(searchTerm) || item.id.toLowerCase().includes(searchTerm);
+                return matchClass && matchSearch;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400 text-sm">Chưa có dữ liệu điểm danh nào phù hợp trên đám mây.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map((item, index) => `
+                <tr class="hover:bg-slate-50/80 transition">
+                    <td class="py-3 px-4 text-slate-500">${filtered.length - index}</td>
+                    <td class="py-3 px-4">
+                        <span class="font-bold text-indigo-600">${item.stuClass}</span>
+                        <span class="text-xs text-slate-500 ml-1">(${item.stuGroup || 'Tổ 1'})</span>
+                    </td>
+                    <td class="py-3 px-4 font-mono text-slate-700">${item.id}</td>
+                    <td class="py-3 px-4 font-medium text-slate-900">${item.name}</td>
+                    <td class="py-3 px-4">
+                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${item.status === 'Đúng giờ' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                            ${item.status}
+                        </span>
+                    </td>
+                    <td class="py-3 px-4 text-xs text-slate-600">${item.time} (${item.date})</td>
+                    <td class="py-3 px-4 text-xs text-slate-500 max-w-[160px] truncate" title="${item.note}">${item.note}</td>
+                    <td class="py-3 px-4 text-right">
+                        <button onclick="deleteRecord('${item.docId || item.uid}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition">
+                            <i data-lucide="trash" class="w-4 h-4"></i>
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+            lucide.createIcons();
+        };
+
+        window.deleteRecord = async function(docId) {
+            if (!docId) return;
+            try {
+                if (isCloudReady && db && currentUser) {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'hdtn_attendance', docId));
+                } else {
+                    attendanceList = attendanceList.filter(i => (i.docId || i.uid) !== docId);
+                    updateStatsAndBadge();
+                    renderTable();
+                }
+                showToast('Đã xóa bản ghi', 'Danh sách điểm danh đã được cập nhật.', 'info');
+            } catch (error) {
+                console.error("Lỗi xóa bản ghi:", error);
+                showToast('Lỗi xóa dữ liệu', 'Không thể xóa bản ghi này.', 'error');
+            }
+        };
+
+        window.openClearModal = function() {
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        };
+
+        window.closeClearModal = function() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+        };
+
+        window.clearAllData = async function() {
+            closeClearModal();
+            try {
+                if (isCloudReady && db && currentUser) {
+                    const deletePromises = attendanceList.map(item => 
+                        deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'hdtn_attendance', item.docId || item.uid))
+                    );
+                    await Promise.all(deletePromises);
+                } else {
+                    attendanceList = [];
+                    updateStatsAndBadge();
+                    renderTable();
+                }
+                showToast('Đã làm sạch sổ điểm danh', 'Toàn bộ dữ liệu đã được xóa.', 'info');
+            } catch (error) {
+                console.error("Lỗi xóa toàn bộ:", error);
+                showToast('Lỗi', 'Có sự cố khi xóa toàn bộ danh sách.', 'error');
+            }
+        };
+
+        window.exportCSV = function() {
+            if (attendanceList.length === 0) {
+                showToast('Danh sách trống', 'Chưa có dữ liệu học sinh để xuất file.', 'warning');
+                return;
+            }
+            let csvContent = "\uFEFFSTT,Lớp,Tổ/Nhóm,Mã Học Sinh,Họ và Tên,Chủ Đề HĐTN,Trạng Thái,Thời Gian,Ngày,Vai Trò / Ghi Chú\n";
+            attendanceList.forEach((item, index) => {
+                csvContent += [
+                    index + 1,
+                    `"${item.stuClass}"`,
+                    `"${item.stuGroup || 'Tổ 1'}"`,
+                    `"${item.id}"`,
+                    `"${item.name}"`,
+                    `"${item.subject}"`,
+                    `"${item.status}"`,
+                    `"${item.time}"`,
+                    `"${item.date}"`,
+                    `"${item.note}"`
+                ].join(",") + "\n";
+            });
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `DiemDanh_HDTN12_${currentSession.code}_${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast('Xuất báo cáo thành công', 'Đã tải xuống file Excel điểm danh HĐTN khối 12.', 'success');
+        };
+
+        // Âm thanh phản hồi
+        function playBeep(success = true) {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.type = success ? 'sine' : 'sawtooth';
+                osc.frequency.value = success ? 880 : 220;
+                gain.gain.setValueAtTime(0.1, ctx.currentTime);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.15);
+            } catch (e) {}
+        }
+
+        // Thông báo Toast
+        function showToast(title, message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                warning: 'bg-amber-500 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            const toast = document.createElement('div');
+            toast.className = `${colors[type]} p-4 rounded-xl shadow-lg pointer-events-auto transition-all transform translate-y-0 opacity-100`;
+            toast.innerHTML = `<p class="font-bold text-sm">${title}</p><p class="text-xs opacity-90 mt-0.5">${message}</p>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // Khởi chạy ứng dụng
+        initCloudSync();
+    </script>
+</body>
+</html>
